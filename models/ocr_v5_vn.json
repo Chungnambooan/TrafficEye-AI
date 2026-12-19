@@ -1,0 +1,11 @@
+{
+  "characters": "_0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+  "num_slots": 10,
+  "img_h": 96,
+  "img_w": 192,
+  "val_full_plate_acc": 88.77,
+  "test_full_plate_acc": 86.0,
+  "test_char_acc": 95.75,
+  "test_mb_full_plate_acc": 97.92,
+  "test_mb_char_acc": 99.76
+}

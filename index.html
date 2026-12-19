@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title data-i18n="title">Hệ Thống Giám Sát Mũ Bảo Hiểm Giao Thông</title>
+
+    <link rel="manifest" href="/static/manifest.json">
+    <meta name="theme-color" content="#0a0f1d">
+
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+
+    <!-- THANH ĐIỀU HƯỚNG CHÍNH -->
+    <nav class="navbar">
+        <div class="logo">
+            <span class="icon">🛡️</span>
+            <span data-i18n="logo">TrafficEye AI</span>
+            <span class="logo-badge" data-i18n="logo-badge">Giám Sát GT</span>
+        </div>
+
+        <div class="nav-links">
+            <!-- Chọn Mô hình YOLO -->
+            <select id="modelSelect" class="control-select" title="Chọn phiên bản mô hình YOLOv8">
+                <option value="n">YOLOv8n (Siêu nhẹ - Realtime)</option>
+                <option value="s">YOLOv8s (Độ chính xác cao)</option>
+            </select>
+
+            <!-- Chọn Ngôn ngữ giao diện & Gemini -->
+            <select id="outputLanguage" class="lang-select">
+                <option value="Vietnamese">🇻🇳 Tiếng Việt</option>
+                <option value="English">🇬🇧 English</option>
+            </select>
+
+            <!-- Các nút chuyển Tab -->
+            <button onclick="switchTab('scanTab')" class="nav-btn active" id="btn-scanTab" data-i18n="btn-scan">Phân Tích Ảnh</button>
+            <button onclick="switchTab('videoTab')" class="nav-btn" id="btn-videoTab" data-i18n="btn-video">Phân Tích Video</button>
+            <button onclick="switchTab('menuTab')" class="nav-btn" id="btn-menuTab" data-i18n="btn-report">Báo Cáo Vi Phạm</button>
+        </div>
+    </nav>
+
+    <!-- THANH CÔNG CỤ ĐIỀU KHIỂN & CẤU HÌNH NHẬN DIỆN -->
+    <div class="controls-toolbar">
+        <div class="control-group">
+            <span class="control-label" data-i18n="label-conf">Độ tin cậy (Conf):</span>
+            <input type="range" id="confRange" min="0.10" max="0.90" step="0.05" value="0.25" class="range-slider" oninput="updateRangeLabel('confVal', this.value)">
+            <span id="confVal" style="font-family: monospace; font-weight: bold; width: 35px;">0.25</span>
+        </div>
+
+        <div class="control-group">
+            <span class="control-label" data-i18n="label-iou">Ngưỡng IoU:</span>
+            <input type="range" id="iouRange" min="0.10" max="0.80" step="0.05" value="0.45" class="range-slider" oninput="updateRangeLabel('iouVal', this.value)">
+            <span id="iouVal" style="font-family: monospace; font-weight: bold; width: 35px;">0.45</span>
+        </div>
+
+        <div class="control-group">
+            <label class="checkbox-toggle">
+                <input type="checkbox" id="checkSahi">
+                <span data-i18n="label-sahi">SAHI (Ảnh đông xe / Camera xa)</span>
+            </label>
+        </div>
+
+        <div class="control-group">
+            <label class="checkbox-toggle">
+                <input type="checkbox" id="checkOcr" checked>
+                <span data-i18n="label-ocr">OCR Biển Số Xe</span>
+            </label>
+        </div>
+
+        <div class="control-group" style="gap: 8px;">
+            <a href="/download_csv" class="btn-trigger btn-secondary" style="padding: 6px 14px; font-size: 0.85rem; text-decoration: none;">
+                📥 <span data-i18n="btn-download-csv">Tải CSV Lịch Sử</span>
+            </a>
+            <button onclick="openEvidenceModal()" class="btn-trigger btn-secondary" style="padding: 6px 14px; font-size: 0.85rem;">
+                🗂️ <span data-i18n="btn-manage-evidence">Kho Ảnh Bằng Chứng</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- ======================================================== -->
+    <!-- TAB 1: PHÂN TÍCH ẢNH (Scan Tab)                          -->
+    <!-- ======================================================== -->
+    <div id="scanTab" class="tab-content">
+        <div class="hero-section">
+            <h1 data-i18n="hero-title">Phát hiện Người điều khiển xe máy <span class="highlight-violation">Không Đội Mũ Bảo Hiểm</span></h1>
+            <p data-i18n="hero-desc">Hệ thống ứng dụng YOLOv8 trong phát hiện người vi phạm giao thông theo thời gian thực.</p>
+        </div>
+
+        <div class="action-cards">
+            <!-- Thẻ Upload ảnh -->
+            <label for="imageInput" class="action-card upload-card">
+                <div class="icon-wrapper">
+                    <span class="icon">📁</span>
+                </div>
+                <h3 data-i18n="upload-title">Tải Ảnh Giao Thông</h3>
+                <p data-i18n="upload-desc">Nhấp để chọn ảnh chụp từ camera giao thông hoặc từ máy tính.</p>
+                <input type="file" id="imageInput" accept="image/*" style="display: none;">
+            </label>
+
+            <!-- Thẻ Chụp trực tiếp từ Camera -->
+            <div class="action-card camera-card">
+                <div class="icon-wrapper">
+                    <span class="icon">📷</span>
+                </div>
+                <h3 data-i18n="camera-title">Camera Giám Sát Trực Tiếp</h3>
+                <p data-i18n="camera-desc">Kết nối webcam hoặc camera an ninh đường phố để chụp và nhận diện tức thời.</p>
+                <button onclick="startCamera()" id="btnOpenCamera" class="btn-trigger" data-i18n="btn-camera">Mở Camera</button>
+            </div>
+        </div>
+
+        <!-- Khung xem trước Camera -->
+        <div id="cameraContainer" class="hidden camera-preview-box">
+            <video id="videoElement" autoplay playsinline></video>
+            <div class="camera-actions">
+                <button onclick="capturePhoto()" class="btn-trigger btn-success" data-i18n="btn-capture">📸 Chụp khung hình</button>
+                <button onclick="stopCamera()" class="btn-trigger btn-danger" data-i18n="btn-close">❌ Đóng</button>
+            </div>
+        </div>
+        <canvas id="canvasElement" style="display: none;"></canvas>
+
+        <!-- Trạng thái Đang phân tích -->
+        <div id="loading" class="hidden">
+            <div class="spinner"></div>
+            <p style="color: #60a5fa; font-weight: 600;" data-i18n="analyzing">Đang chạy mô hình AI nhận diện mũ bảo hiểm & OCR biển số...</p>
+        </div>
+
+        <!-- Bảng thống kê số liệu của ảnh -->
+        <div id="statsSection" class="stats-grid hidden">
+            <div class="stat-card green">
+                <div class="stat-header">
+                    <span data-i18n="stat-helmet">Người Có Đội Mũ</span>
+                    <span>🟢</span>
+                </div>
+                <div class="stat-value" id="statHelmet">0</div>
+            </div>
+
+            <div class="stat-card red">
+                <div class="stat-header">
+                    <span data-i18n="stat-nohelmet">Vi Phạm (Không Mũ)</span>
+                    <span>🔴</span>
+                </div>
+                <div class="stat-value" id="statNoHelmet">0</div>
+            </div>
+
+            <div class="stat-card amber">
+                <div class="stat-header">
+                    <span data-i18n="stat-rate">Tỉ Lệ Vi Phạm</span>
+                    <span>⚠️</span>
+                </div>
+                <div class="stat-value" id="statRate">0%</div>
+            </div>
+
+            <div class="stat-card blue">
+                <div class="stat-header">
+                    <span data-i18n="stat-speed">Tốc Độ Xử Lý</span>
+                    <span>⚡</span>
+                </div>
+                <div class="stat-value" id="statSpeed">0 ms</div>
+            </div>
+        </div>
+
+        <!-- Khu vực kết quả phân tích ảnh -->
+        <div id="resultsSection" class="results-container hidden">
+            <div class="image-viewer-card">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+                    <h3 style="margin: 0;" data-i18n="viewer-title">Ảnh Kết Quả Bounding Box</h3>
+                    <a id="downloadAnnotatedLink" href="#" download="ket_qua_giam_sat.jpg" class="btn-trigger" style="padding: 6px 12px; font-size: 0.82rem; text-decoration: none;">
+                        💾 <span data-i18n="btn-download-img">Tải ảnh</span>
+                    </a>
+                </div>
+                <img id="annotatedImage" class="annotated-img-preview" src="" alt="Annotated Result">
+            </div>
+
+            <div class="detections-list-card">
+                <h3 style="margin-top: 0; margin-bottom: 14px;" data-i18n="violations-list-title">Danh Sách Đối Tượng Phát Hiện</h3>
+                <div id="detectionsList" class="detections-scroll">
+                    <!-- Các card vi phạm sẽ được sinh bằng JavaScript -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ======================================================== -->
+    <!-- TAB 2: PHÂN TÍCH VIDEO (Video Tab)                       -->
+    <!-- ======================================================== -->
+    <div id="videoTab" class="tab-content hidden">
+        <div class="hero-section">
+            <h1 data-i18n="video-hero-title">Giám Sát Video & <span class="highlight-violation">Truy Vết Đối Tượng</span></h1>
+            <p data-i18n="video-hero-desc">Theo dõi đa đối tượng (MOT), tự động phát hiện người không đội mũ bảo hiểm theo từng Track ID, trích xuất biển số và bằng chứng duy nhất.</p>
+        </div>
+
+        <div class="action-cards" style="max-width: 600px;">
+            <label for="videoInput" class="action-card upload-card" style="width: 100%;">
+                <div class="icon-wrapper">
+                    <span class="icon">🎥</span>
+                </div>
+                <h3 data-i18n="video-upload-title">Tải File Video Giao Thông</h3>
+                <p data-i18n="video-upload-desc">Hỗ trợ định dạng MP4, AVI, MOV (Tối đa 100MB).</p>
+                <input type="file" id="videoInput" accept="video/*" style="display: none;" onchange="analyzeVideo(this)">
+            </label>
+        </div>
+
+        <div id="videoLoading" class="hidden">
+            <div class="spinner"></div>
+            <p style="color: #60a5fa; font-weight: bold;" data-i18n="video-analyzing">Đang giải mã và bám vết đối tượng video (Tracking & OCR)...</p>
+            <div class="progress-container">
+                <div id="videoProgressBar" class="progress-bar-inner"></div>
+            </div>
+        </div>
+
+        <!-- Kết quả Video -->
+        <div id="videoResultArea" class="video-result-container hidden">
+            <!-- Thống kê Video -->
+            <div class="stats-grid" style="margin-bottom: 25px; padding: 0;">
+                <div class="stat-card green">
+                    <div class="stat-header"><span>Xe/Người Chấp Hành</span><span>🟢</span></div>
+                    <div class="stat-value" id="vidStatHelmet">0</div>
+                </div>
+                <div class="stat-card red">
+                    <div class="stat-header"><span>Số Trường Hợp Vi Phạm</span><span>🔴</span></div>
+                    <div class="stat-value" id="vidStatViolation">0</div>
+                </div>
+                <div class="stat-card amber">
+                    <div class="stat-header"><span>Tỉ Lệ Vi Phạm Video</span><span>⚠️</span></div>
+                    <div class="stat-value" id="vidStatRate">0%</div>
+                </div>
+                <div class="stat-card blue">
+                    <div class="stat-header"><span>Tốc Độ Trung Bình</span><span>⚡</span></div>
+                    <div class="stat-value" id="vidStatFPS">0 FPS</div>
+                </div>
+            </div>
+
+            <!-- Trình phát Video đã vẽ box -->
+            <div class="video-player-box">
+                <video id="annotatedVideoPlayer" controls playsinline>
+                    Trình duyệt của bạn không hỗ trợ phát thẻ video.
+                </video>
+            </div>
+
+            <div style="margin-bottom: 15px; display: flex; justify-content: space-between; align-items: center;">
+                <h3 style="margin: 0;" data-i18n="video-gallery-title">Bộ Sưu Tập Bằng Chứng Vi Phạm (Theo Track ID)</h3>
+                <a id="downloadVideoBtn" href="#" download="video_giam_sat.mp4" class="btn-trigger" style="padding: 8px 14px; text-decoration: none;">
+                    📥 <span data-i18n="btn-download-video">Tải Video Đã Xử Lý</span>
+                </a>
+            </div>
+
+            <div id="videoTracksGallery" class="tracks-gallery">
+                <!-- Danh sách card vi phạm theo Track ID -->
+            </div>
+        </div>
+    </div>
+
+    <!-- ======================================================== -->
+    <!-- TAB 3: BÁO CÁO VI PHẠM (Report Tab - Kế thừa từ Menu Tab) -->
+    <!-- ======================================================== -->
+    <div id="menuTab" class="tab-content hidden">
+        <div class="hero-section">
+            <h1 data-i18n="report-hero-title">Hồ Sơ & <span class="highlight-safe">Báo Cáo Vi Phạm Giao Thông</span></h1>
+            <p data-i18n="report-hero-desc">Tập hợp các trường hợp vi phạm, chỉnh sửa trực tiếp thông tin và xuất biên bản vi phạm chuyên nghiệp chuẩn A4 (PDF).</p>
+        </div>
+
+        <div class="menu-builder-container">
+            <div class="report-action-bar">
+                <div style="display: flex; gap: 15px; align-items: center; flex-wrap: wrap;">
+                    <label for="menuTheme" style="font-weight: bold;" data-i18n="template-label">🎨 Mẫu Biên Bản:</label>
+                    <select id="menuTheme" class="control-select" onchange="changeTheme()">
+                        <option value="default" data-i18n="template-opt1">Mẫu 1 - Chuẩn Cảnh Sát Giao Thông (Sáng)</option>
+                        <option value="modern" data-i18n="template-opt2">Mẫu 2 - Hiện Đại Đô Thị</option>
+                        <option value="dark" data-i18n="template-opt3">Mẫu 3 - Trung Tâm Điều Hành (Tối)</option>
+                    </select>
+                </div>
+
+                <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
+                    <button onclick="clearReport()" class="btn-trigger btn-secondary" style="background: #374151;" data-i18n="btn-clear-report">🗑️ Xóa Tất Cả</button>
+                    <button onclick="exportToPDF()" class="btn-trigger btn-danger" data-i18n="btn-export">🖨️ Xuất Biên Bản (PDF / In)</button>
+                </div>
+            </div>
+
+            <!-- KHU VỰC IN BÁO CÁO PDF -->
+            <div id="pdfArea" class="pdf-container">
+                <div class="menu-content-wrapper">
+                    <h1 id="restaurantName" class="restaurant-name" 
+                        contenteditable="true" 
+                        spellcheck="false" 
+                        title="Nhấp để chỉnh sửa tiêu đề biên bản"
+                        onkeydown="limitTitleLength(event)"
+                        data-i18n="report-title">HỒ SƠ VI PHẠM TRẬT TỰ AN TOÀN GIAO THÔNG ĐƯỜNG BỘ</h1>
+                    
+                    <p class="report-subtitle" data-i18n="report-subtitle">Căn cứ Nghị định 100/2019/NĐ-CP & Nghị định 123/2021/NĐ-CP của Chính phủ về Xử phạt vi phạm hành chính trong lĩnh vực giao thông</p>
+
+                    <div class="report-meta-box">
+                        <div><strong>Đơn vị giám sát:</strong> Trung tâm Chỉ huy & Giám sát Giao thông Đô thị</div>
+                        <div id="reportDate"><strong>Thời điểm lập hồ sơ:</strong> 21/11/2026</div>
+                    </div>
+
+                    <div id="menuList" class="menu-list">
+                        <p class="empty-menu-msg" style="text-align: center; color: #6b7280; padding: 40px;" data-i18n="empty-report">Chưa có trường hợp vi phạm nào được thêm vào báo cáo. Hãy chọn "Thêm vào báo cáo" từ các tab phân tích ảnh hoặc video!</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL QUẢN LÝ & XÓA ẢNH BẰNG CHỨNG -->
+    <div id="evidenceModal" class="modal-overlay hidden" onclick="if(event.target === this) closeEvidenceModal()">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h3 style="margin: 0;" data-i18n="evidence-modal-title">🗂️ Quản Lý Ảnh Bằng Chứng Vi Phạm</h3>
+                <button onclick="closeEvidenceModal()" class="btn-trigger btn-secondary" style="padding: 5px 12px; font-size: 0.85rem;">✖</button>
+            </div>
+            <div class="modal-toolbar">
+                <span id="evidenceCountLabel" style="color: var(--text-muted); font-size: 0.9rem;">Đang tải...</span>
+                <button onclick="clearAllEvidences()" class="btn-trigger btn-danger" style="padding: 7px 14px; font-size: 0.85rem;" data-i18n="btn-clear-evidences">
+                    🗑️ Xóa Tất Cả Ảnh Bằng Chứng
+                </button>
+            </div>
+            <div id="evidenceGrid" class="evidence-grid">
+                <!-- Danh sách ảnh bằng chứng được nạp động -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Tải các kịch bản JavaScript -->
+    <script src="/static/js/translation.js"></script>
+    <script src="/static/js/script.js"></script>
+</body>
+</html>

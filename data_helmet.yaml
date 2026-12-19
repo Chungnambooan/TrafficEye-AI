@@ -1,0 +1,12 @@
+# data_helmet.yaml - Cấu hình tập dữ liệu huấn luyện nhận diện Mũ bảo hiểm (YOLOv8)
+
+path: ./datasets/helmet_dataset # Thư mục gốc chứa tập dữ liệu
+train: images/train             # Đường dẫn tương đối tới ảnh huấn luyện (Train)
+val: images/val                 # Đường dẫn tương đối tới ảnh kiểm định (Validation)
+test: images/test               # Đường dẫn tương đối tới ảnh kiểm thử (Test)
+
+# Số lượng lớp (nc) và danh sách tên lớp
+nc: 2
+names:
+  0: helmet    # Có đội mũ bảo hiểm (Hợp lệ)
+  1: nohelmet  # Không đội mũ bảo hiểm (Vi phạm)

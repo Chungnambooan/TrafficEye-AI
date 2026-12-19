@@ -1,0 +1,9 @@
+{
+  "name": "Giám Sát Mũ Bảo Hiểm & Vi Phạm Giao Thông",
+  "short_name": "TrafficEye AI",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0e1626",
+  "theme_color": "#0e1626",
+  "orientation": "any"
+}

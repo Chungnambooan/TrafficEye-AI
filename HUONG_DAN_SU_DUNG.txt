@@ -1,0 +1,270 @@
+================================================================================
+          TRAFFICEYE AI - HỆ THỐNG GIÁM SÁT & PHÁT HIỆN VI PHẠM GIAO THÔNG
+   (Phát hiện người điều khiển xe máy không đội mũ bảo hiểm từ ảnh & video)
+================================================================================
+
+MỤC LỤC
+  I.   GIỚI THIỆU CHUNG & CÔNG NGHỆ SỬ DỤNG
+  II.  CẤU TRÚC THƯ MỤC DỰ ÁN
+  III. DANH SÁCH ĐẦY ĐỦ CÁC CHỨC NĂNG CỦA DỰ ÁN
+  IV.  YÊU CẦU HỆ THỐNG & HƯỚNG DẪN CÀI ĐẶT TỪNG BƯỚC (WINDOWS)
+  V.   HƯỚNG DẪN CHUẨN BỊ DỮ LIỆU, HUẤN LUYỆN & ĐÁNH GIÁ MÔ HÌNH
+  VI.  HƯỚNG DẪN KHỞI CHẠY & KIỂM TRA HỆ THỐNG WEB
+  VII. CHECKLIST XỬ LÝ LỖI THƯỜNG GẶP (TROUBLESHOOTING)
+
+================================================================================
+I. GIỚI THIỆU CHUNG & CÔNG NGHỆ SỬ DỤNG
+================================================================================
+TrafficEye AI là hệ thống thông minh ứng dụng Thị giác máy tính (Computer Vision),
+Nhận dạng ký tự quang học (OCR) và Mô hình ngôn ngữ lớn (LLM) phục vụ công tác
+giám sát trật tự an toàn giao thông đường bộ và hỗ trợ xử phạt nguội tự động.
+
+Hệ thống cho phép phát hiện người điều khiển mô tô, xe gắn máy không đội mũ
+bảo hiểm từ hình ảnh, webcam và video giao thông theo thời gian thực; tự động
+bóc tách và chuẩn hóa biển số xe; lập biên bản vi phạm bằng AI; quản lý/xóa ảnh
+bằng chứng và xuất báo cáo chuẩn A4 (PDF) hoặc nhật ký CSV.
+
+Công nghệ sử dụng:
+- Ngôn ngữ lập trình : Python 3.10 / 3.11 / 3.12 (Khuyến nghị Python 3.11)
+- Backend Framework  : Flask, Gunicorn
+- Computer Vision    : Ultralytics YOLOv8 (v8n, v8s), OpenCV, PyTorch, SAHI logic
+- OCR                : PaddleOCR + PaddlePaddle (Scale ảnh & sửa nhầm ký tự)
+- Large Language Model: Google Gemini 2.5 Flash (google-genai SDK, Structured JSON)
+- Frontend & PWA     : HTML5, CSS3 (Dark Theme), Vanilla JavaScript, Manifest PWA
+- Báo cáo & Dữ liệu  : Window.print (A4 PDF), Pandas, CSV, localStorage
+
+================================================================================
+II. CẤU TRÚC THƯ MỤC DỰ ÁN
+================================================================================
+TrafficEye-AI/
+│
+├── .env                          # Cấu hình biến môi trường (GEMINI_API_KEY)
+├── .gitignore                    # Bỏ qua .venv/, .env, datasets/, runs/, file tạm
+├── .venv/                        # Môi trường ảo Python cài đặt thư viện dự án
+│
+├── index.html                    # Giao diện Web Single Page (3 Tab: Phân tích ảnh,
+│                                 # Phân tích Video, Báo cáo vi phạm & Modal bằng chứng)
+├── app.py                        # Máy chủ Web Flask chính (template_folder='.'):
+│                                 # - Giao diện chính (GET /) & Health check (GET /health)
+│                                 # - Phân tích ảnh (POST /analyze)
+│                                 # - Phân tích & tracking video (POST /analyze_video)
+│                                 # - Quản lý/xóa ảnh bằng chứng (/api/evidences, /delete, /clear)
+│                                 # - Tải nhật ký CSV (GET /download_csv)
+│                                 # - Thuật toán Spatial Association ghép người & biển số
+├── config.py                     # Cấu hình trung tâm: đường dẫn thư mục, weights,
+│                                 # ngưỡng conf/iou/imgsz mặc định, màu Bounding Box,
+│                                 # định dạng ảnh/video hợp lệ, cấu hình Gemini & Video
+│
+├── data_helmet.yaml              # File cấu hình tập dữ liệu huấn luyện YOLOv8
+│                                 # (2 lớp: 0: helmet, 1: nohelmet)
+├── train.py                      # Kịch bản huấn luyện YOLOv8n / YOLOv8s và tự động
+│                                 # sao lưu best.pt vào thư mục models/
+├── evaluate.py                   # Kịch bản đánh giá mô hình trên tập Test (Precision,
+│                                 # Recall, mAP@0.5, mAP@0.5:0.95, Latency ms, FPS) và
+│                                 # xuất bảng so sánh ra reports/model_comparison.md
+├── requirements.txt              # Danh sách thư viện Python phụ thuộc
+├── README.md                     # Tài liệu Markdown chi tiết của dự án
+├── HUONG_DAN_SU_DUNG.txt         # Tài liệu tổng hợp toàn bộ thông tin & hướng dẫn (file này)
+│
+├── yolov8n.pt                    # Trọng số nền tảng YOLOv8n (tự tải khi fallback/train)
+├── yolov8s.pt                    # Trọng số nền tảng YOLOv8s (tự tải khi fallback/train)
+│
+├── datasets/                     # Chứa tập dữ liệu huấn luyện (cấu trúc chuẩn YOLO)
+│   └── helmet_dataset/
+│       ├── images/ (train, val, test)
+│       └── labels/ (train, val, test)
+│
+├── models/                       # Thư mục lưu trọng số mô hình đã huấn luyện
+│   ├── helmet_yolov8n.pt         # Trọng số YOLOv8n mũ bảo hiểm (sau khi chạy train.py)
+│   └── helmet_yolov8s.pt         # Trọng số YOLOv8s mũ bảo hiểm (sau khi chạy train.py)
+│
+├── services/                     # Các module xử lý AI độc lập
+│   ├── __init__.py               # Đánh dấu package Python
+│   ├── yolo_service.py           # Nạp model YOLOv8n/s, tự động nạp CUDA DLL Windows,
+│   │                             # nhận diện ảnh (thường + SAHI grid 3x3), tracking
+│   │                             # video với model.track(persist=True)
+│   ├── ocr_service.py            # PaddleOCR đọc biển số xe Việt Nam, scale ảnh
+│   │                             # max_dim=720 & map ngược tọa độ, regex biển số 4-5 số,
+│   │                             # sửa lỗi nhầm ký tự (O/0, I/1, B/8, S/5, Z/2)
+│   └── gemini_service.py         # Tích hợp Gemini 2.5 Flash (Structured Output JSON),
+│                                 # tạo tóm tắt vi phạm & điều khoản pháp lý đa ngôn ngữ,
+│                                 # có in-memory cache và cơ chế Fallback Offline
+│
+├── static/                       # Tài nguyên tĩnh Frontend & dữ liệu đầu ra
+│   ├── manifest.json             # Cấu hình Progressive Web App (PWA)
+│   ├── css/
+│   │   └── style.css             # Giao diện Dark Theme an toàn giao thông & CSS in A4
+│   ├── js/
+│   │   ├── script.js             # Logic camera, upload ảnh/video, tiến trình, render,
+│   │   │                         # quản lý/xóa bằng chứng, localStorage & in PDF
+│   │   └── translation.js        # Từ điển đa ngôn ngữ (Việt, Anh, Nhật, Hàn, Trung)
+│   ├── uploads/                  # Lưu ảnh/video người dùng tải lên
+│   └── outputs/                  # Lưu ảnh đã vẽ Bounding Box & video tracking MP4
+│
+├── violations/                   # Lưu trữ bằng chứng vi phạm
+│   ├── evidence_*.jpg            # Ảnh cắt vùng người vi phạm kèm biển số xe (từ ảnh)
+│   ├── violation_track_*.jpg     # Ảnh bằng chứng tốt nhất cho từng Track ID (từ video)
+│   └── violations_log.csv        # File CSV nhật ký tổng hợp tất cả vụ vi phạm
+│
+└── reports/                      # Lưu báo cáo đánh giá mô hình (model_comparison.md)
+
+================================================================================
+III. DANH SÁCH ĐẦY ĐỦ CÁC CHỨC NĂNG CỦA DỰ ÁN
+================================================================================
+
+1. NHÓM CHỨC NĂNG NHẬN DIỆN & XỬ LÝ ẢNH (Tab "Phân Tích Ảnh")
+- Tải ảnh từ thiết bị hoặc chụp trực tiếp từ Webcam/Camera (getUserMedia).
+- Tùy chỉnh tham số trực tiếp trên thanh công cụ:
+  + Chọn mô hình: YOLOv8n (tốc độ cao) hoặc YOLOv8s (độ chính xác cao).
+  + Thanh trượt ngưỡng độ tin cậy (Confidence: 0.10 -> 0.90).
+  + Thanh trượt ngưỡng giao nhau (IoU: 0.10 -> 0.80).
+- Chế độ SAHI (Sliding Window Grid 3x3 với 25% overlap + NMS theo lớp):
+  + Phát hiện tốt người đi xe ở xa hoặc khung hình ngã tư đông đúc.
+- Vẽ Bounding Box trực quan: Xanh lá (helmet), Đỏ (nohelmet), Vàng (biển số).
+- Thống kê theo thời gian thực: Số người đội mũ, Số vi phạm, Tỉ lệ %, Latency (ms) & FPS.
+- Cho phép tải ảnh kết quả đã vẽ khung về máy.
+
+2. NHÓM CHỨC NĂNG ĐỌC BIỂN SỐ & GHÉP NỐI KHÔNG GIAN
+- Bật/Tắt tính năng OCR biển số xe tùy chọn.
+- Tự động thu nhỏ ảnh (max_dim=720) để tăng tốc CPU và map ngược tọa độ về ảnh gốc.
+- Chuẩn hóa định dạng biển số Việt Nam (xe máy 4-5 số, ô tô: 29A1-123.45, 59X3-888.88).
+- Sửa lỗi nhầm ký tự quang học phổ biến: O/0, I/1, B/8, S/5, Z/2.
+- Thuật toán Spatial Association (app.py): Ghép cặp hộp "nohelmet" với khối chữ
+  biển số nằm phía dưới gần nhất (phạt nặng các vùng chữ phía trên đầu người lái).
+
+3. NHÓM CHỨC NĂNG GIÁM SÁT VIDEO & TRACKING (Tab "Phân Tích Video")
+- Hỗ trợ video giao thông (MP4, AVI, MOV, MKV, WEBM) với frame_skip tối ưu tốc độ.
+- Theo dõi đa đối tượng (Multi-Object Tracking) bằng model.track(persist=True):
+  + Gán Track ID duy nhất cho từng người đi xe qua các khung hình.
+  + Mỗi ID vi phạm chỉ lưu ảnh bằng chứng 1 lần duy nhất ở khung hình rõ nhất.
+- Tự động chạy OCR biển số xe trên ảnh bằng chứng tốt nhất của từng Track ID.
+- Xuất video kết quả đã vẽ Bounding Box + Track ID, phát trực tiếp và cho tải về.
+
+4. NHÓM CHỨC NĂNG QUẢN LÝ & XÓA ẢNH BẰNG CHỨNG
+- Xóa nhanh trên thẻ kết quả: Nút "🗑️ Xóa ảnh" ngay trên từng thẻ vi phạm ở Tab Ảnh & Video.
+- Kho Ảnh Bằng Chứng (nút "🗂️ Kho Ảnh Bằng Chứng" trên thanh công cụ):
+  + Hiển thị toàn bộ ảnh trong thư mục violations/ kèm tên file, ngày giờ, dung lượng.
+  + Cho phép xóa từng ảnh riêng lẻ hoặc bấm "🗑️ Xóa Tất Cả Ảnh Bằng Chứng".
+  + Tự động đồng bộ xóa mục tương ứng trong Tab Báo Cáo và giữ nguyên file CSV lịch sử.
+
+5. NHÓM CHỨC NĂNG LẬP BIÊN BẢN BẰNG AI (Gemini 2.5 Flash)
+- Dùng google-genai với Structured Output (JSON Schema) sinh biên bản vi phạm:
+  + Tóm tắt tình huống (<= 25 từ), Mức độ nghiêm trọng, Gợi ý hành vi.
+  + Ghi chú pháp lý / mức phạt tham khảo (<= 15 từ, theo NĐ 100/2019 & NĐ 123/2021).
+  + 3-4 thẻ tags phân loại nhanh.
+- Quy tắc an toàn: Tuyệt đối không tự bịa biển số xe; có Cache và Fallback Offline.
+
+6. NHÓM CHỨC NĂNG BÁO CÁO, XUẤT FILE & ĐA NGÔN NGỮ
+- Tab "Báo Cáo Vi Phạm" (lưu bằng localStorage):
+  + Thêm vi phạm từ tab Ảnh hoặc Video; chỉnh sửa trực tiếp nội dung (contenteditable).
+  + Chọn 3 mẫu giao diện báo cáo và xuất PDF / In chuẩn khổ giấy A4.
+- Xuất nhật ký CSV: Tự động ghi vào violations/violations_log.csv và tải qua nút "Tải CSV Lịch Sử".
+- Đa ngôn ngữ (i18n): Hỗ trợ 5 ngôn ngữ (Tiếng Việt, English, 日本語, 한국어, 中文).
+- Hỗ trợ PWA (manifest.json).
+
+7. NHÓM CHỨC NĂNG HUẤN LUYỆN & ĐÁNH GIÁ MÔ HÌNH
+- train.py: Huấn luyện YOLOv8n/YOLOv8s theo data_helmet.yaml, lưu best.pt vào models/.
+- evaluate.py: Đo Precision, Recall, mAP@0.5, mAP@0.5:0.95, Latency, FPS và xuất
+  bảng so sánh ra reports/model_comparison.md.
+
+================================================================================
+IV. YÊU CẦU HỆ THỐNG & HƯỚNG DẪN CÀI ĐẶT TỪNG BƯỚC (WINDOWS)
+================================================================================
+
+Yêu cầu ban đầu:
+- Windows 10/11 (64-bit), Python 3.10–3.12 (tích chọn "Add Python to PATH" khi cài), Git.
+- RAM tối thiểu 8 GB (Khuyến nghị 16 GB). Có GPU NVIDIA CUDA càng tốt (không có vẫn chạy CPU).
+
+BƯỚC 1: Tải mã nguồn về máy (nếu kéo từ Git hoặc giải nén file .rar)
+  git clone <DUONG_DAN_REPO_GIT_CUA_BAN>
+  cd <TEN_THU_MUC_DU_AN>
+
+BƯỚC 2: Tạo môi trường ảo Python (.venv)
+  python -m venv .venv
+
+BƯỚC 3: Kích hoạt môi trường ảo (.venv)
+  - Command Prompt (CMD):  .venv\Scripts\activate.bat
+  - PowerShell:            .\.venv\Scripts\Activate.ps1
+  * Nếu PowerShell báo lỗi bị chặn chạy script (.ps1), chạy lệnh sau rồi thử lại:
+    Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
+
+BƯỚC 4: Cập nhật pip và cài đặt thư viện từ requirements.txt
+  python -m pip install --upgrade pip
+  pip install -r requirements.txt
+
+BƯỚC 5: Cài đặt thêm PaddlePaddle (BẮT BUỘC để chạy OCR đọc biển số xe)
+  - Cho CPU (phổ biến, dễ cài nhất):
+    pip install paddlepaddle
+  - Hoặc cho GPU NVIDIA CUDA: Xem lệnh tương ứng tại paddlepaddle.org.cn/en/install/quick
+
+BƯỚC 6: (Tùy chọn) Kiểm tra PyTorch GPU CUDA nếu máy có card NVIDIA
+  python -c "import torch; print('CUDA:', torch.cuda.is_available())"
+  (Nếu trả về False dù có card NVIDIA, cài lại PyTorch bản CUDA tại pytorch.org).
+
+BƯỚC 7: Tạo và cấu hình tệp .env (Gemini API Key)
+  Tạo file tên chính xác là ".env" tại thư mục gốc dự án với nội dung:
+    GEMINI_API_KEY=YOUR_GEMINI_API_KEY
+  * Lấy key miễn phí tại: https://aistudio.google.com/ (Get API key).
+  * Nếu không có key, hệ thống vẫn chạy bình thường nhờ Fallback Offline.
+
+================================================================================
+V. HƯỚNG DẪN CHUẨN BỊ DỮ LIỆU, HUẤN LUYỆN & ĐÁNH GIÁ MÔ HÌNH
+================================================================================
+
+1. Chuẩn bị Dataset (đặt vào datasets/helmet_dataset/):
+  - Tải bộ dữ liệu từ Roboflow Universe / Kaggle (xuất định dạng YOLOv8) hoặc tự gán nhãn.
+  - Cấu trúc thư mục:
+    datasets/helmet_dataset/
+    ├── images/ (train, val, test -> chứa ảnh .jpg, .png)
+    └── labels/ (train, val, test -> chứa file nhãn .txt cùng tên ảnh)
+  - Định dạng mỗi dòng nhãn .txt: <class_id> <x_center> <y_center> <width> <height>
+    với 0 = helmet, 1 = nohelmet.
+  * QUAN TRỌNG: Nếu tải dataset từ nguồn ngoài, hãy kiểm tra file data.yaml đi kèm
+    xem thứ tự ID lớp có khớp 0=helmet, 1=nohelmet không; nếu khác thì sửa lại mục
+    "names:" trong data_helmet.yaml cho khớp trước khi train.
+
+2. Chạy huấn luyện (train.py):
+  - Huấn luyện cả 2 bản YOLOv8n và YOLOv8s:
+    python train.py --model both --epochs 50 --batch 16 --imgsz 640
+  - Hoặc train riêng từng bản:
+    python train.py --model n --epochs 50 --batch 16 --imgsz 640
+    python train.py --model s --epochs 50 --batch 16 --imgsz 640
+  - Nếu máy yếu / VRAM nhỏ (4GB-6GB) hoặc train CPU, giảm batch & workers:
+    python train.py --model n --epochs 30 --batch 8 --workers 2
+  -> Trọng số tối ưu (best.pt) được tự động lưu thành models/helmet_yolov8n.pt
+     và models/helmet_yolov8s.pt.
+
+3. Chạy đánh giá & xuất bảng so sánh (evaluate.py):
+  python evaluate.py --data data_helmet.yaml --imgsz 640
+  -> Bảng so sánh YOLOv8n vs YOLOv8s và biểu đồ được lưu tại reports/model_comparison.md.
+
+================================================================================
+VI. HƯỚNG DẪN KHỞI CHẠY & KIỂM TRA HỆ THỐNG WEB
+================================================================================
+1. Chạy server Flask (đã kích hoạt .venv):
+   python app.py
+2. Mở trình duyệt và truy cập:
+   👉 http://localhost:5000  hoặc  http://127.0.0.1:5000
+3. Kiểm tra nhanh các chức năng:
+   - Tab "Phân Tích Ảnh": Upload ảnh hoặc mở Camera, xem khung xanh/đỏ & biên bản AI.
+   - Tab "Phân Tích Video": Upload video MP4 kiểm tra Track ID và video kết quả.
+   - "Kho Ảnh Bằng Chứng": Xem danh sách ảnh trong violations/ và thử xóa ảnh.
+   - Tab "Báo Cáo Vi Phạm": Thêm vi phạm, sửa trực tiếp và bấm "Xuất Biên Bản (PDF / In)".
+   - Nút "Tải CSV Lịch Sử": Tải về file danh_sach_vi_pham_giao_thong.csv.
+
+================================================================================
+VII. CHECKLIST XỬ LÝ LỖI THƯỜNG GẶP (TROUBLESHOOTING)
+================================================================================
+1. Lỗi "Engine 'paddle_static' is unavailable because dependency 'paddlepaddle' is not installed":
+   -> Chạy: pip install paddlepaddle (trong môi trường .venv).
+2. Lỗi PowerShell không cho chạy Activate.ps1:
+   -> Chạy: Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser.
+3. Lỗi "CUDA out of memory" khi chạy train.py:
+   -> Giảm --batch xuống 8 hoặc 4, hoặc giảm --imgsz xuống 416/512.
+4. Lỗi xung đột luồng OpenMP / MKL của PaddleOCR trên Windows:
+   -> Đã được cấu hình tự động khống chế luồng trong app.py và ocr_service.py.
+5. Lưu ý khi đẩy code lên Git:
+   -> .gitignore đã chặn .venv/, .env, datasets/, runs/, file tạm và weights gốc
+      để tránh lộ API key hoặc đẩy nhầm file nặng lên GitHub.
+
+================================================================================
